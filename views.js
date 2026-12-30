@@ -67,7 +67,7 @@ const css = `
   @container (min-aspect-ratio: 2) { .leaf { grid-template: minmax(0, 1fr) / 42% minmax(0, 1fr); } }
   .leaf .top { background: var(--accent); color: var(--on-accent); }
 
-  .day { width: 100%; height: 100%; padding: 0 5%; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; }
+  .day { width: 100%; height: 100%; padding: 0 5%; font-size: calc(1em / var(--text-scale, 1)); display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; }
   .day.tall { grid-template-rows: minmax(0, 1fr) auto auto; padding-bottom: .5em; }
   .day.tall .track { margin-top: .4em; }
   .track { position: relative; height: 1em; border-radius: 1em; background: var(--line); }
@@ -139,6 +139,45 @@ export function arrange(bigs, smalls, w, h, least = 0) {
   return best;
 }
 
+/** How much more room larger letters may take: they can come closer to the sides. */
+const CLOSER = 1.07;
+/** How large the small text is next to the big one, where it's only there because the letters are smaller. */
+const JOINED = 0.5;
+
+/**
+ * What `arrange` found, for someone who wants the letters at `scale`: this is where that's decided. `usual` is what it found for
+ * these forms and this room, and stays as it is at 1. Smaller is exactly that much smaller, with a longer form, or with the small
+ * text too, when there's room for it now. Larger goes as far as it fits: a shorter form or no small text comes before smaller letters.
+ * A form with letters of its own size says so in `tall`.
+ */
+export function scaled(usual, bigs, smalls, w, h, scale, least = 0) {
+  if (scale === 1 || !usual.big) return usual;
+  const tall = (form) => form.tall ?? 1, want = usual.size * tall(usual.big) * scale, more = scale > 1 ? CLOSER : 1;
+  const ratio = usual.small ? (usual.part * tall(usual.small)) / tall(usual.big) : JOINED;
+  const joins = usual.small || (scale < 1 && usual.big.joins !== false);
+  let best = { letters: 0, score: 0 }, together = 0;
+  const consider = (score, room, found) => {
+    const size = Math.min(room * more, want / tall(found.big)), letters = size * tall(found.big);
+    // The small text isn't given up for letters that are hardly larger.
+    if (found.small) together = Math.max(together, room * tall(found.big)); else if (room * tall(found.big) < together * 1.15) return;
+    const gain = letters / want - best.letters / want;
+    if (gain > 1e-6 || (gain > -1e-6 && score > best.score)) best = { ...found, letters, score, size };
+  };
+  if (joins) for (const big of bigs.filter((b) => b.joins !== false)) {
+    const { worth = 1 } = big;
+    for (const small of smalls) {
+      const part = (ratio * tall(big)) / tall(small), value = 10 * worth * (small.worth ?? 1);
+      if (!usual.small && usual.size * part < least) continue;
+      const below = Math.min(w / Math.max(big.w, small.w * part), h / (big.h + 0.16 + small.h * part));
+      consider(value * (usual.side === "below" ? 1.01 : 1), below, { big, small, part, side: "below", gap: 0.16 });
+      const right = Math.min(w / (big.w + 0.45 + small.w * part), h / Math.max(big.h, small.h * part));
+      if (small.right !== false && part < 0.6) consider(value, right, { big, small, part, side: "right", gap: usual.side === "right" ? usual.gap : 0.45 });
+    }
+  }
+  for (const big of bigs) if (big.alone !== 0) consider(big.worth ?? 1, Math.min(w / big.w, h / big.h), { big, side: "" });
+  return best;
+}
+
 /** Gives an element the form it was measured with, in letters of `size` pixels. */
 function wear(el, form, size) {
   el.className = form.className;
@@ -181,7 +220,7 @@ function whenText() {
   const el = make("div", "when two");
   const [long, short, date, number, month] = ["long show accent", "short show accent", "date", "number show", "month"].map((c) => make("span", c));
   put(el, long, short, date, number, month);
-  const forms = () => [measure(el, "when two"), { ...measure(el, "when line"), worth: 0.88 }, { ...measure(el, "when three"), worth: 0.72 }];
+  const forms = () => [{ ...measure(el, "when two"), tall: 1.3 }, { ...measure(el, "when line"), worth: 0.88 }, { ...measure(el, "when three"), worth: 0.72 }];
   const write = (now) => {
     long.textContent = say(now, { weekday: "long" });
     short.textContent = say(now, { weekday: "short" });
@@ -192,7 +231,7 @@ function whenText() {
   return { el, forms, write };
 }
 
-function digital(el, { rows, cell, settings, dateParts }) {
+function digital(el, { rows, cell, settings, dateParts, text: scale = 1 }) {
   const box = make("div", "box");
   const inner = make("div", "digital fit");
   const time = make("div", "time show");
@@ -206,7 +245,8 @@ function digital(el, { rows, cell, settings, dateParts }) {
     const times = [measure(time, "time show line"), { ...measure(time, "time show pile"), worth: 0.74 }];
     // In one or two rows, large digits matter more than the date.
     const alone = rows > 2 ? 0.42 : 0.52;
-    const found = arrange(times.map((t) => ({ ...t, alone })), settings.date ? when.forms().map((f) => ({ ...f, parts: dateParts })) : [], w * 0.88, h * 0.8, cell * 0.28);
+    const room = [times.map((t) => ({ ...t, alone })), settings.date ? when.forms().map((f) => ({ ...f, parts: dateParts })) : [], w * 0.88, h * 0.8];
+    const found = scaled(arrange(...room, cell * 0.28), ...room, scale, cell * 0.28);
     place(inner, time, when.el, found);
     dated = Boolean(found.small);
   });
@@ -231,7 +271,7 @@ export function besideFace(w, h, cell) {
   return over < Math.max(cell * 0.9, side * 0.24) ? "" : w > h ? "right" : "below";
 }
 
-function face(el, { cols, rows, cell, settings, only }) {
+function face(el, { cols, rows, cell, settings, only, text: scale = 1 }) {
   // Small faces keep only the quarter marks, so they still read from across the room.
   const small = Math.min(cols, rows) <= 3;
   const marks = Array.from({ length: 12 }, (_, i) => {
@@ -242,10 +282,13 @@ function face(el, { cols, rows, cell, settings, only }) {
   const hand = (name, from, to, width, color) =>
     `<line data-hand="${name}" x1="50" y1="${from}" x2="50" y2="${to}" stroke="var(${color})" stroke-width="${width}"/>`;
   const box = make("div", "box");
-  box.innerHTML = `<svg viewBox="0 0 100 100" role="img" stroke-linecap="round">${marks}
+  // Larger: without the room around the marks, which is all there is.
+  const edge = Math.min(3.5, Math.max(0, 50 - 50 / scale));
+  box.innerHTML = `<svg viewBox="${edge} ${edge} ${100 - 2 * edge} ${100 - 2 * edge}" role="img" stroke-linecap="round">${marks}
     ${hand("hour", 50, 29, small ? 8 : 5.2, "--ink")}${hand("minute", 50, 17, small ? 6 : 3.6, "--ink")}
     ${small || !settings.seconds ? "" : hand("second", 59, 14, 1.3, "--accent")}<circle cx="50" cy="50" r="${small ? 5.5 : 3.4}" fill="var(--accent)"/></svg>`;
   const pair = make("div", "pair");
+  if (scale < 1) pair.style.scale = scale; // all of it, in the middle
   const rest = make("div", "box");
   const inner = make("div", "fit");
   const when = whenText();
@@ -253,7 +296,7 @@ function face(el, { cols, rows, cell, settings, only }) {
   const svg = box.firstElementChild;
   const turn = (name, degrees) => svg.querySelector(`[data-hand=${name}]`)?.setAttribute("transform", `rotate(${degrees} 50 50)`);
   const fit = onChange(rest, inner, (w, h) => {
-    const { big, size } = arrange(when.forms(), [], w * 0.84, h * 0.8);
+    const room = [when.forms(), [], w * 0.84, h * 0.8], { big, size } = scaled(arrange(...room), ...room, Math.max(scale, 1));
     wear(when.el, big, size);
   });
   return (now) => {
@@ -289,10 +332,11 @@ export const wordsIn = (text) => text.replaceAll("-", "- ").split(" ");
 /**
  * Which words go on a line together, for the largest letters in a room. `widths` are the words' own, in em. Gives the size
  * and the number of words on each line. The hour, which starts at word `hour`, has a line of its own unless another way is
- * clearly larger, and the same goes for keeping "twenty-five" whole.
+ * clearly larger, and the same goes for keeping "twenty-five" whole. Larger letters than usual, at a `scale` above 1, may come closer
+ * to the sides, and get any lines that make them larger.
  */
-export function inLines(words, widths, hour, w, h) {
-  let best = { score: 0 };
+export function inLines(words, widths, hour, w, h, scale = 1) {
+  const ways = [];
   for (let breaks = 0; breaks < 2 ** (words.length - 1); breaks++) {
     const lines = [];
     let worth = breaks === 1 << (hour - 1) ? 1.15 : 1;
@@ -307,12 +351,15 @@ export function inLines(words, widths, hour, w, h) {
       lines.push({ w: widths[i], count: 1 });
     });
     const size = Math.min(w / Math.max(...lines.map((l) => l.w)), h / (lines.length * 1.12));
-    if (size * worth > best.score) best = { score: size * worth, size, lines: lines.map((l) => l.count) };
+    ways.push({ worth, size, lines: lines.map((l) => l.count) });
   }
-  return best;
+  const best = (score) => ways.reduce((a, b) => (score(b) > score(a) ? b : a)), usual = best((x) => x.size * x.worth);
+  if (scale <= 1) return { ...usual, size: usual.size * scale };
+  const reach = (x) => Math.min(x.size * CLOSER, usual.size * scale), way = best((x) => reach(x) + x.worth / 1000);
+  return { ...way, size: reach(way) };
 }
 
-function words(el) {
+function words(el, { text: scale = 1 }) {
   const box = make("div", "box");
   const inner = make("div", "fit show words");
   put(el, put(box, inner));
@@ -321,7 +368,7 @@ function words(el) {
   let hour = 1;
   const fit = onChange(box, inner, (w, h) => {
     inner.style.fontSize = "100px";
-    const { size, lines } = inLines(spans.map((s) => s.textContent), spans.map((s) => s.offsetWidth / 100), hour, w * 0.88, h * 0.86);
+    const { size, lines } = inLines(spans.map((s) => s.textContent), spans.map((s) => s.offsetWidth / 100), hour, w * 0.88, h * 0.86, scale);
     const left = [...spans];
     inner.replaceChildren(...lines.map((n) => put(make("div"), ...left.splice(0, n))));
     inner.style.fontSize = `${size}px`;
@@ -337,7 +384,7 @@ function words(el) {
   };
 }
 
-function date(el) {
+function date(el, { text: scale = 1 }) {
   const leaf = make("div", "leaf");
   const [top, rest] = [make("div", "box top"), make("div", "box")];
   const weekday = make("div");
@@ -348,16 +395,18 @@ function date(el) {
   // Short names, like Wed and Sep, only when they're a lot larger.
   const fitTop = onChange(top, weekday, (w, h) => {
     const [long, short] = ["long", "short"].map((weekday) => say(time, { weekday }));
-    const { big, size } = arrange([measure(weekday, "fit show", long), { ...measure(weekday, "fit show", short), worth: 0.45 }], [], w * 0.84, h * 0.6);
+    const room = [[measure(weekday, "fit show", long), { ...measure(weekday, "fit show", short), worth: 0.45 }], [], w * 0.84, h * 0.6];
+    const { big, size } = scaled(arrange(...room), ...room, scale);
     wear(weekday, big, size);
   });
   const fitRest = onChange(rest, inner, (w, h) => {
     month.hidden = false;
     const [long, short] = ["long", "short"].map((name) => ({ ...measure(month, "fit show", say(time, { month: name })), right: false }));
     // Low and wide is one line, like "May 14". Everything else is the number with the month under it.
-    const line = { ...measure(number, "fit show", say(time, { month: "long", day: "numeric" })), joins: false, alone: 0.8 };
+    const [line, brief] = ["long", "short"].map((month) => ({ ...measure(number, "fit show", say(time, { month, day: "numeric" })), joins: false, alone: 0.8 }));
     const day = { ...measure(number, "fit show", time.getUTCDate()), alone: 0 };
-    place(inner, number, month, arrange([day, line], [long, { ...short, worth: 0.85 }], w * 0.84, h * 0.84));
+    const smalls = [long, { ...short, worth: 0.85 }], room = [w * 0.84, h * 0.84];
+    place(inner, number, month, scaled(arrange([day, line], smalls, ...room), [day, line, { ...brief, worth: 0.85 }], smalls, ...room, scale));
   });
   return (now) => {
     time = now;
@@ -373,19 +422,32 @@ export function hoursApart(widths, bar) {
   return [3, 6, 12].find((every) => Math.max(...widths.filter((_, i) => ((i + 1) * 3) % every === 0)) * 1.2 <= (bar * every) / 24) ?? 24;
 }
 
-function day(el, { cols, rows, cell, settings, bar = rows > 1 ? 0.4 : 0.34 }) {
+function day(el, { cols, rows, cell, settings, bar = rows > 1 ? 0.4 : 0.34, text: scale = 1 }) {
   const box = make("div", `day${rows > 2 ? " tall" : ""}`);
   // From three rows there's room for the time above the bar.
   const above = rows > 2 && make("div", "box");
   if (above) box.append(above);
-  const time = above && digital(above, { rows, cell, settings: { ...settings, date: true } });
+  const time = above && digital(above, { rows, cell, settings: { ...settings, date: true }, text: scale });
   const track = make("div", "track");
-  track.style.fontSize = `${cell * bar}px`;
+  // The bar and its labels get larger or smaller in their own place, so the time above keeps the same room.
+  const thick = cell * bar, high = cell * Math.min(0.38, cols * 0.065);
+  let height = -1;
+  const grow = () => {
+    if (height === (height = box.clientHeight)) return;
+    // What's free above or below them, without a time there.
+    const free = rows > 1 && !above ? Math.max(0, (height - thick - high * 1.75) / 2) : Infinity;
+    const barScale = Math.min(scale, above ? 1.2 : 1.35, Math.max(1, (free + thick) / (thick * 1.35)));
+    const hourScale = Math.min(scale, above ? 1.3 : 1.6, 1 + free / (high * 1.2));
+    track.style.fontSize = `${thick * barScale}px`;
+    hours.style.fontSize = `${high * hourScale}px`;
+    if (scale === 1 || rows < 2) return;
+    track.style.marginTop = `${thick * ((above ? 1.4 : 1) - barScale)}px`;
+    hours.style.margin = `${high * 0.55}px 0 ${high * 1.2 * (1 - hourScale)}px`;
+  };
   const [gone, mark] = [make("div", "gone"), make("div", "now")];
   put(box, put(track, gone, mark));
   track.setAttribute("role", "img");
   const hours = make("div", "hours");
-  hours.style.fontSize = `${cell * Math.min(0.38, cols * 0.065)}px`;
   const labels = [3, 6, 9, 12, 15, 18, 21].map((h) => {
     const label = make("span", "", say(new Date(Date.UTC(2000, 0, 1, h)), { hour: "numeric", ...cycle(settings.hours) }));
     label.style.left = `${(h / 24) * 100}%`;
@@ -402,6 +464,7 @@ function day(el, { cols, rows, cell, settings, bar = rows > 1 ? 0.4 : 0.34 }) {
     const part = ((now.getUTCHours() * 60 + now.getUTCMinutes()) / 1440) * 100;
     gone.style.width = mark.style.left = `${part}%`;
     track.setAttribute("aria-label", `${Math.round(part)}% of today has gone`);
+    grow();
     fit();
     return time ? time(now) : false;
   };
@@ -421,7 +484,7 @@ function page(el, { cols, rows, cell }) {
 const VIEWS = { digital, face, words, date, day, page };
 
 export function mount(el, frame) {
-  const { view, cols, rows, cell, settings } = frame;
+  const { view, cols, rows, cell, settings, text: scale = 1 } = frame;
   const zone = settings.timezone;
   const title = settings.name.trim() || (zone && cityOf(zone));
 
@@ -442,10 +505,22 @@ export function mount(el, frame) {
     who.textContent = title;
     when.textContent = day && `, ${day}`;
     // A long name gets smaller, down to a point, and only then is cut short. The day never is.
-    const size = Math.min(0.24 + Math.min(rows, cols) * 0.06, 0.6) * cell;
+    name.style.width = name.style.height = name.style.padding = "";
+    let size = Math.min(0.24 + Math.min(rows, cols) * 0.06, 0.6) * cell;
     name.style.fontSize = `${size}px`;
     const over = who.scrollWidth - who.clientWidth;
-    if (over > 0) name.style.fontSize = `${size * Math.max(0.6, 0.97 * (name.clientWidth - size) / (name.clientWidth - size + over))}px`;
+    if (over > 0) name.style.fontSize = `${(size *= Math.max(0.6, 0.97 * (name.clientWidth - size) / (name.clientWidth - size + over)))}px`;
+    if (scale === 1) return;
+    // It gets larger or smaller in the room it has, so the clock keeps the same room.
+    const cut = () => who.scrollWidth > who.clientWidth;
+    const { width, height } = name.getBoundingClientRect();
+    if (low) name.style.width = `${width}px`; else name.style.height = `${height}px`;
+    for (let part = Math.min(scale, 1.3); ; part -= 0.1) {
+      part = Math.max(part, Math.min(scale, 1), Math.min(9 / size, 1)); // no smaller than can be read
+      name.style.fontSize = `${size * part}px`;
+      name.style.padding = low ? `0 ${size * 0.3}px 0 ${size * 0.5}px` : `${size * (1.65 - 1.1 * part)}px ${size * 0.5}px ${size * 0.2}px`;
+      if (part <= 1 || !cut()) return;
+    }
   };
 
   const draw = VIEWS[view](area, frame);

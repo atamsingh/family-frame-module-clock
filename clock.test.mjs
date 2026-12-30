@@ -1,7 +1,7 @@
 // Run with: node --test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { arrange, besideFace, cityOf, hoursApart, inLines, inWords, timeIn, wordsIn } from "./views.js";
+import { arrange, besideFace, cityOf, hoursApart, inLines, inWords, scaled, timeIn, wordsIn } from "./views.js";
 
 const at = (h, m) => inWords(new Date(Date.UTC(2026, 11, 24, h, m))).join(" ");
 
@@ -98,4 +98,37 @@ test("a face has the date next to it only when a tile is clearly wider or taller
   assert.equal(besideFace(720, 360, 90), "right");
   assert.equal(besideFace(180, 360, 90), "below");
   assert.equal(besideFace(810, 720, 90), "", "a cell next to a large face is too little");
+});
+
+const EVERY = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6];
+
+test("smaller letters are exactly that much smaller, and larger ones never go the other way", () => {
+  const times = [{ alone: 0.42, ...line }, { alone: 0.42, ...pile }], dates = [{ ...two, tall: 1.3 }];
+  for (let w = 1; w <= 12; w++) for (let h = 0.5; h <= 8; h += 0.5) {
+    const usual = arrange(times, dates, w, h, 0.28), at = EVERY.map((scale) => scaled(usual, times, dates, w, h, scale, 0.28));
+    assert.equal(at[4], usual, "nothing changes at 100 percent");
+    at.forEach(({ big, small, size, part = 0, side, gap }, i) => {
+      if (EVERY[i] < 1) assert.ok(Math.abs(size - usual.size * EVERY[i]) < 1e-3, `${w} by ${h} at ${EVERY[i]}`);
+      if (i) assert.ok(size >= at[i - 1].size - 0.01, `${w} by ${h}: ${EVERY[i]} is smaller than the step before`);
+      if (usual.small && small) assert.ok(Math.abs(part - usual.part) < 1e-9, "the date follows the time");
+      const wide = side === "right" ? big.w + 0.45 + small.w * part : Math.max(big.w, (small?.w ?? 0) * part);
+      const high = side === "below" ? big.h + gap + small.h * part : Math.max(big.h, (small?.h ?? 0) * part);
+      assert.ok(wide * size <= w * 1.07 + 1e-3 && high * size <= h * 1.07 + 1e-3, `${w} by ${h} at ${EVERY[i]} fits`);
+    });
+  }
+});
+
+test("smaller letters make room for the date, and larger ones take its place", () => {
+  const at = (w, h, scale) => { const room = [[{ alone: 0.52, ...line }], [{ ...two, tall: 1.3 }], w, h]; return scaled(arrange(...room, 0.28), ...room, scale, 0.28).side; };
+  assert.deepEqual([at(3.4, 1.4, 0.6), at(3.4, 1.4, 1)], ["below", ""]);
+  assert.deepEqual([at(3.4, 1.6, 0.6), at(3.4, 1.6, 1), at(3.4, 1.6, 1.6)], ["below", "below", ""]);
+});
+
+test("the words get smaller on the same lines, and larger on any", () => {
+  const text = wordsIn("It's twenty-five to twelve"), widths = text.map((t) => t.length * 0.55), at = (w, h, scale) => inLines(text, widths, text.length - 1, w, h, scale);
+  for (const [w, h] of [[10, 3], [2.5, 5], [5, 2], [12, 1]]) {
+    const usual = at(w, h, 1), all = EVERY.map((s) => at(w, h, s));
+    assert.deepEqual(all[0].lines, usual.lines);
+    all.forEach((x, i) => { if (EVERY[i] < 1) assert.ok(Math.abs(x.size - usual.size * EVERY[i]) < 1e-9); if (i) assert.ok(x.size >= all[i - 1].size - 0.001); });
+  }
 });

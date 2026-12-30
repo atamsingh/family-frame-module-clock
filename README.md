@@ -64,7 +64,7 @@ does.
 | `--font-display` | Digits and headings |
 
 Each theme's font has a different width, so the text is measured. Then the clock tries each way to put it in its tile, and takes the one with
-the largest letters.
+the largest letters. A tile's Text size makes all of it smaller, or larger as far as it fits.
 
 ## Change it
 
