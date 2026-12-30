@@ -18,18 +18,19 @@ A new frame already comes with a copy of this module, so remove that one first.
 
 ## Views
 
-![Every view at every size](docs/views.png)
+![The views at the sizes people are offered](docs/views.png)
 
-| View | Sizes | What it shows |
-|---|---|---|
-| Digits | 12x5, 12x3, 8x4, 6x4, 4x3, 6x2, 4x2 | The time, with the date when there's room |
-| Face | 8x8, 6x6, 4x4, 3x3, 2x2 | A clock face. The two smallest drop the second hand and small marks |
-| Words | 12x4, 12x2, 6x4, 4x4 | The time to the nearest five minutes, in English |
-| Date | 6x6, 4x4, 3x3, 2x2 | Today, as a page from a calendar |
-| Day | 12x2, 12x1, 6x2, 6x1 | How much of today has gone |
-| Page | Full page | A face, the digits and the day, opened from the bar |
+| View | Smallest | Largest | What it shows |
+|---|---|---|---|
+| Digits | 3x1 | 12x8 | The time, with the date when there's room. In a tall, narrow tile the minutes go under the hours |
+| Face | 2x2 | 12x8 | A clock face, with the date beside or below it in a tile that isn't square. Up to 3 cells it has no second hand or small marks |
+| Words | 3x2 | 12x6 | The time to the nearest five minutes, in English |
+| Date | 2x2 | 12x6 | Today, as a page from a calendar |
+| Day | 4x1 | 12x4 | How much of today has gone. From 3 rows with the time, and the date when there's room |
+| Page | | Full page | A face, the digits and the day, opened from the bar |
 
-Sizes are in grid cells, width by height.
+Sizes are in grid cells, width by height. Drag a tile's corner to anything from the smallest to the largest. A frame from before that was
+possible offers the sizes in the picture.
 
 ## Settings
 
@@ -62,12 +63,13 @@ does.
 | `--dim`, `--line` | Small marks, hour labels, and the part of the day still to come |
 | `--font-display` | Digits and headings |
 
-Each theme's font has a different width, so the text is measured and sized to fit its tile.
+Each theme's font has a different width, so the text is measured. Then the clock tries each way to put it in its tile, and takes the one with
+the largest letters.
 
 ## Change it
 
-`views.js` is the whole module; there's no build step and no server half. `node --test` checks the wording of the time and the
-time zones.
+`views.js` is the whole module; there's no build step and no server half. `node --test` checks the wording of the time, the
+time zones and what fits where.
 To redo the pictures, run this in a copy of the Family Frame repo:
 
 ```bash

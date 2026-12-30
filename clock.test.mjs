@@ -1,7 +1,7 @@
 // Run with: node --test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cityOf, inWords, timeIn } from "./views.js";
+import { arrange, besideFace, cityOf, hoursApart, inLines, inWords, timeIn, wordsIn } from "./views.js";
 
 const at = (h, m) => inWords(new Date(Date.UTC(2026, 11, 24, h, m))).join(" ");
 
@@ -36,4 +36,66 @@ test("without a time zone it's the screen's own", () => {
 test("a place is called by its city", () => {
   assert.equal(cityOf("Asia/Ho_Chi_Minh"), "Ho Chi Minh");
   assert.equal(cityOf("America/Argentina/Buenos_Aires"), "Buenos Aires");
+});
+
+// About what "10:08 AM" and "Friday, May 14" measure, in em.
+const line = { className: "line", w: 3.4, h: 1 };
+const pile = { className: "pile", w: 1.25, h: 2.3, worth: 0.74 };
+const two = { className: "two", w: 4.2, h: 2.5 };
+const best = (w, h, options = {}) => arrange([{ alone: 0.42, ...line, ...options }, { alone: 0.42, ...pile, ...options }], [two], w, h);
+
+test("the date goes where there's room for it", () => {
+  assert.equal(best(10, 2.2).side, "right");
+  assert.equal(best(5, 3).side, "below");
+  assert.equal(best(3.3, 0.7, { alone: 0.9 }).side, "");
+});
+
+test("in a tall, narrow tile the minutes go under the hours", () => {
+  assert.equal(best(2.5, 5).big.className, "pile");
+  assert.equal(best(5, 5).big.className, "line");
+});
+
+test("what's arranged always fits", () => {
+  for (let w = 1; w <= 12; w++) for (let h = 0.5; h <= 8; h += 0.5) {
+    const { big, small, part = 0, size, side, gap } = best(w, h);
+    const [bw, bh, sw, sh] = [big.w, big.h, (small?.w ?? 0) * part, (small?.h ?? 0) * part];
+    const [wide, high] = side === "right" ? [bw + gap + sw, Math.max(bh, sh)] : side === "below" ? [Math.max(bw, sw), bh + gap + sh] : [bw, bh];
+    assert.ok(size > 0 && wide * size <= w + 1e-9 && high * size <= h + 1e-9, `${w} by ${h}`);
+  }
+});
+
+test("a date too small to read is left out, and one that can't go to the right goes below", () => {
+  assert.equal(arrange([line], [two], 3, 1, 0.5).side, "");
+  assert.equal(arrange([{ ...line, alone: 0 }], [{ ...two, right: false }], 12, 1).side, "below");
+  assert.equal(arrange([{ ...line, joins: false }], [two], 5, 3).side, "");
+});
+
+test("words share lines for the largest letters, and twenty-five is only broken up in a narrow tile", () => {
+  const lines = (text, w, h) => {
+    const words = wordsIn(text);
+    const { lines } = inLines(words, words.map((t) => t.length * 0.55), words.length - 1, w, h);
+    const left = [...words];
+    return lines.map((n) => left.splice(0, n).join(" ").replaceAll("- ", "-"));
+  };
+  assert.deepEqual(lines("It's ten past ten", 10, 1.5), ["It's ten past ten"]);
+  assert.deepEqual(lines("It's ten past ten", 10, 3), ["It's ten past", "ten"]);
+  assert.deepEqual(lines("It's ten past ten", 1.5, 5), ["It's", "ten", "past", "ten"]);
+  assert.deepEqual(lines("It's twenty-five to twelve", 10, 3), ["It's twenty-five", "to twelve"]);
+  assert.deepEqual(lines("It's twenty-five to twelve", 2.5, 5), ["It's", "twenty-", "five to", "twelve"]);
+});
+
+test("the hours on the day bar don't run into each other", () => {
+  const labels = [50, 50, 50, 60, 50, 50, 50]; // 3 AM to 9 PM, in pixels
+  assert.equal(hoursApart(labels, 900), 3);
+  assert.equal(hoursApart(labels, 320), 6);
+  assert.equal(hoursApart(labels, 200), 12);
+  assert.equal(hoursApart(labels, 100), 24);
+});
+
+test("a face has the date next to it only when a tile is clearly wider or taller", () => {
+  assert.equal(besideFace(360, 360, 90), "");
+  assert.equal(besideFace(360, 320, 90), "");
+  assert.equal(besideFace(720, 360, 90), "right");
+  assert.equal(besideFace(180, 360, 90), "below");
+  assert.equal(besideFace(810, 720, 90), "", "a cell next to a large face is too little");
 });

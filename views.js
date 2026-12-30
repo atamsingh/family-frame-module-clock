@@ -12,6 +12,9 @@
 //   --font-display  digits and headings       (--font reaches everything else by itself)
 //   --radius        corners of the calendar page
 
+/** Between words, in em. */
+const GAP = 0.28;
+
 const css = `
   .clock { height: 100%; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
   .clock.named { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
@@ -20,37 +23,57 @@ const css = `
   .name { min-width: 0; padding: .55em .5em .2em; display: flex; justify-content: center; line-height: 1.1; font-weight: 600; white-space: nowrap; }
   .name span:first-child { overflow: hidden; text-overflow: ellipsis; }
   .name span:last-child { flex: none; }
-  .low .name { padding: 0 0 0 1em; }
+  .low .name { padding: 0 .4em 0 .7em; }
 
-  .box { width: 100%; height: 100%; display: grid; place-items: center; overflow: hidden; }
+  .box { width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; place-items: center; overflow: hidden; }
   .fit { width: max-content; line-height: 1; white-space: nowrap; }
   .show { font-family: var(--font-display); font-weight: 700; }
   .accent { color: var(--accent); }
+  [hidden] { display: none !important; }
 
-  .time { font-variant-numeric: tabular-nums; }
-  .half { font-size: .34em; margin-left: .25em; color: var(--accent); }
-  .row { display: flex; align-items: center; gap: .45em; }
-  .stack { display: grid; justify-items: center; gap: .16em; }
-  .when { display: grid; gap: .25em; font-size: .23em; }
-  .row .when { justify-items: end; }
-  .stack .when { justify-items: center; }
-  .when .show { font-size: 1.3em; color: var(--accent); }
+  .digital { display: flex; align-items: center; }
+  .digital.below { flex-direction: column; }
+  .time { width: max-content; font-variant-numeric: tabular-nums; display: grid; align-items: baseline; }
+  .time.line { grid-auto-flow: column; }
+  .time .half { font-size: .34em; padding-left: .25em; color: var(--accent); }
+  .time.pile { justify-items: center; line-height: .86; }
+  .time.pile .between { display: none; }
+  .time.pile .half { padding: .3em 0 0; line-height: 1; }
+
+  .when { width: max-content; display: grid; gap: .25em; justify-items: center; }
+  .right > .when.two { justify-items: end; }
+  .when .short, .when .number, .when .month { display: none; }
+  .when.two .long { font-size: 1.3em; }
+  .when.line { grid-auto-flow: column; align-items: baseline; gap: .4em; }
+  .when.three { gap: .1em; }
+  .when.three .short, .when.three .number, .when.three .month { display: block; }
+  .when.three .long, .when.three .date { display: none; }
 
   svg { display: block; width: 100%; height: 100%; }
+  .pair { width: 100%; height: 100%; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+  .pair > :last-child { display: none; }
+  .pair.right { grid-template-columns: auto minmax(0, 1fr); }
+  .pair.right > :first-child { width: auto; aspect-ratio: 1; }
+  .pair.below { grid-template-rows: auto minmax(0, 1fr); }
+  .pair.below > :first-child { height: auto; aspect-ratio: 1; }
+  .pair.right > :last-child, .pair.below > :last-child { display: grid; }
 
-  .words { display: grid; gap: .12em; }
-  .words.line { display: flex; gap: .28em; }
+  .words { display: grid; }
+  .words > div { display: flex; }
+  .words span:not(.glued) + span { margin-left: ${GAP}em; }
 
-  .leaf { width: 100%; height: 100%; display: grid; grid-template-rows: 26% 1fr; }
+  .sheet { width: 100%; height: 100%; container-type: size; }
+  .leaf { width: 100%; height: 100%; display: grid; grid-template: min(26%, 50cqw) minmax(0, 1fr) / minmax(0, 1fr); }
+  @container (min-aspect-ratio: 2) { .leaf { grid-template: minmax(0, 1fr) / 42% minmax(0, 1fr); } }
   .leaf .top { background: var(--accent); color: var(--on-accent); }
-  .leaf .rest { display: grid; justify-items: center; gap: .02em; }
-  .leaf .month { font-size: .24em; }
 
-  .day { width: 100%; height: 100%; padding: 0 5%; display: grid; align-content: center; gap: .5em; }
+  .day { width: 100%; height: 100%; padding: 0 5%; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; }
+  .day.tall { grid-template-rows: minmax(0, 1fr) auto auto; padding-bottom: .5em; }
+  .day.tall .track { margin-top: .4em; }
   .track { position: relative; height: 1em; border-radius: 1em; background: var(--line); }
   .gone { position: absolute; inset: 0 auto 0 0; min-width: 1em; border-radius: 1em; background: var(--accent); }
   .now { position: absolute; top: 50%; width: .5em; height: 1.7em; margin-left: -.25em; border-radius: .3em; background: var(--ink); transform: translateY(-50%); }
-  .hours { position: relative; height: 1.2em; color: var(--dim); }
+  .hours { position: relative; height: 1.2em; margin-top: .55em; color: var(--dim); }
   .hours span { position: absolute; transform: translateX(-50%); line-height: 1.2; white-space: nowrap; }
 
   .page { width: 100%; height: 100%; display: grid; padding: 4%; gap: 3%; }
@@ -64,19 +87,74 @@ const make = (tag, className = "", text = "") => Object.assign(document.createEl
 const put = (parent, ...children) => (parent.append(...children), parent);
 
 /**
- * Makes `inner` as big as `box` allows. Measuring is the only way that works in every theme, since each one brings its
- * own font. Call the result after the text changes; it only measures again when something is different.
+ * Calls `fit(w, h)` when the room, the text or the font is different from last time. Measuring is the only way to fit text
+ * that works in every theme, since each one brings its own font.
  */
-function fitter(box, inner, wide = 0.88, tall = 0.78) {
+function onChange(box, inner, fit) {
   let last = "";
-  return () => {
+  return (text = inner.textContent) => {
     const { clientWidth: w, clientHeight: h } = box;
-    const looks = [inner.textContent, w, h, getComputedStyle(inner).fontFamily, getComputedStyle(inner.querySelector(".show") ?? inner).fontFamily, document.fonts.status].join("|");
+    const looks = [text, w, h, getComputedStyle(inner).fontFamily, getComputedStyle(inner.querySelector(".show") ?? inner).fontFamily, document.fonts.status].join("|");
     if (looks === last || !w || !h) return;
     last = looks;
-    inner.style.fontSize = "100px";
-    inner.style.fontSize = `${Math.min((w * wide) / inner.offsetWidth, (h * tall) / inner.offsetHeight) * 100}px`;
+    fit(w, h);
   };
+}
+
+/** One form of a text: how wide and tall it is, in its own letters (em), with these classes and this text. */
+function measure(el, className, text = null) {
+  el.className = className;
+  if (text !== null) el.textContent = text;
+  el.style.fontSize = "100px";
+  return { className, text, w: el.offsetWidth / 100, h: el.offsetHeight / 100 };
+}
+
+/** How large the small text can be, next to the big one. */
+const SMALLER = [0.2, 0.24, 0.28, 0.33, 0.39, 0.46, 0.54, 0.64, 0.75];
+
+/**
+ * The best way to put a big text and a small one in a room: which form of each, the small one to the right, below or left
+ * out, and how large. Forms are what `measure` gives, with how much they're worth: the largest letters win, but a form
+ * worth 0.8 only when it's a quarter larger. `alone` is what a big text is worth without the small one, which is never
+ * smaller than `least`. A big one with `joins: false` is always alone, and a small one with `right: false` only goes below.
+ * `parts` limits how large the small one can be.
+ */
+export function arrange(bigs, smalls, w, h, least = 0) {
+  let best = { score: 0 };
+  const consider = (score, found) => { if (score > best.score && !(found.size * found.part < least)) best = { score, ...found }; };
+  for (const big of bigs) {
+    const { worth = 1, alone = 1 } = big;
+    const size = Math.min(w / big.w, h / big.h);
+    consider(size * worth * alone, { big, size, side: "" });
+    if (big.joins !== false) for (const small of smalls) for (const part of small.parts ?? SMALLER) {
+      const value = worth * (small.worth ?? 1) * part ** 0.25;
+      const below = Math.min(w / Math.max(big.w, small.w * part), h / (big.h + 0.16 + small.h * part));
+      consider(below * value, { big, small, size: below, part, side: "below", gap: 0.16 });
+      const wide = big.w + 0.45 + small.w * part;
+      const right = Math.min(w / wide, h / Math.max(big.h, small.h * part));
+      // What's left over goes between them, up to a point. In one row the small text has to look smaller.
+      if (small.right !== false && part < 0.6) consider(right * value, { big, small, size: right, part, side: "right", gap: 0.45 + Math.min(1, (w / right - wide) / 3) });
+    }
+  }
+  return best;
+}
+
+/** Gives an element the form it was measured with, in letters of `size` pixels. */
+function wear(el, form, size) {
+  el.className = form.className;
+  if (form.text !== null) el.textContent = form.text;
+  el.style.fontSize = `${size}px`;
+}
+
+/** Puts what `arrange` found on the elements. */
+function place(inner, big, small, found) {
+  wear(big, found.big, found.size);
+  small.hidden = !found.small;
+  if (!found.small) return;
+  inner.classList.toggle("below", found.side === "below");
+  inner.classList.toggle("right", found.side === "right");
+  inner.style.gap = `${found.gap * found.size}px`;
+  wear(small, found.small, found.part * found.size);
 }
 
 /**
@@ -98,31 +176,62 @@ const cycle = (hours) => (hours === "12" ? { hourCycle: "h12" } : hours === "24"
 /** "America/Argentina/Buenos_Aires" is Buenos Aires. */
 export const cityOf = (zone) => zone.split("/").at(-1).replaceAll("_", " ");
 
-function digital(el, { cols, rows, settings }) {
-  // Side by side only when it's wide and low; otherwise the date goes underneath and the digits get bigger.
-  const row = rows > 2 && settings.date && cols / rows >= 3;
+/** The weekday and the date, in one line, in two, or in three short ones. */
+function whenText() {
+  const el = make("div", "when two");
+  const [long, short, date, number, month] = ["long show accent", "short show accent", "date", "number show", "month"].map((c) => make("span", c));
+  put(el, long, short, date, number, month);
+  const forms = () => [measure(el, "when two"), { ...measure(el, "when line"), worth: 0.88 }, { ...measure(el, "when three"), worth: 0.72 }];
+  const write = (now) => {
+    long.textContent = say(now, { weekday: "long" });
+    short.textContent = say(now, { weekday: "short" });
+    date.textContent = say(now, { month: "long", day: "numeric" });
+    number.textContent = now.getUTCDate();
+    month.textContent = say(now, { month: "short" });
+  };
+  return { el, forms, write };
+}
+
+function digital(el, { rows, cell, settings, dateParts }) {
   const box = make("div", "box");
-  const inner = make("div", `fit ${row ? "row" : "stack"}`);
-  const digits = make("span");
-  const half = make("span", "half");
-  const weekday = make("span", "show");
-  const date = make("span");
-  put(inner, put(make("div", "time show"), digits, half));
-  // Two rows tall is only enough for the time.
-  if (rows > 2 && settings.date) put(inner, put(make("div", "when"), weekday, date));
-  put(el, put(box, inner));
-  const fit = fitter(box, inner);
+  const inner = make("div", "digital fit");
+  const time = make("div", "time show");
+  const [hour, between, minute, half] = ["hour", "between", "minute", "half"].map((c) => make("span", c));
+  const when = whenText();
+  put(el, put(box, put(inner, put(time, hour, between, minute, half), when.el)));
+  let dated = false;
+  const fit = onChange(box, inner, (w, h) => {
+    when.el.hidden = false;
+    // In a tall, narrow tile the minutes go under the hours, and AM or PM under those.
+    const times = [measure(time, "time show line"), { ...measure(time, "time show pile"), worth: 0.74 }];
+    // In one or two rows, large digits matter more than the date.
+    const alone = rows > 2 ? 0.42 : 0.52;
+    const found = arrange(times.map((t) => ({ ...t, alone })), settings.date ? when.forms().map((f) => ({ ...f, parts: dateParts })) : [], w * 0.88, h * 0.8, cell * 0.28);
+    place(inner, time, when.el, found);
+    dated = Boolean(found.small);
+  });
   return (now) => {
     const parts = formatter({ hour: "numeric", minute: "2-digit", ...cycle(settings.hours) }).formatToParts(now);
-    digits.textContent = parts.filter((p) => p.type !== "dayPeriod").map((p) => p.value).join("").trim();
-    half.textContent = parts.find((p) => p.type === "dayPeriod")?.value ?? "";
-    weekday.textContent = say(now, { weekday: "long" });
-    date.textContent = say(now, { month: "long", day: "numeric" });
+    const part = (type) => parts.find((p) => p.type === type)?.value ?? "";
+    // Measured with zeros, so that it doesn't change size every minute in a font whose digits aren't equally wide.
+    const write = (text) => { hour.textContent = text(part("hour")); minute.textContent = text(part("minute")); };
+    between.textContent = parts[parts.findIndex((p) => p.type === "minute") - 1].value;
+    half.textContent = part("dayPeriod");
+    when.write(now);
+    write((t) => t.replace(/\p{Nd}/gu, "0"));
     fit();
+    write((t) => t);
+    return dated;
   };
 }
 
-function face(el, { cols, rows, settings }) {
+/** Where there's room for the date next to a round face: "right", "below" or, with less than a cell left over, nowhere. */
+export function besideFace(w, h, cell) {
+  const [side, over] = [Math.min(w, h), Math.abs(w - h)];
+  return over < Math.max(cell * 0.9, side * 0.24) ? "" : w > h ? "right" : "below";
+}
+
+function face(el, { cols, rows, cell, settings, only }) {
   // Small faces keep only the quarter marks, so they still read from across the room.
   const small = Math.min(cols, rows) <= 3;
   const marks = Array.from({ length: 12 }, (_, i) => {
@@ -136,15 +245,28 @@ function face(el, { cols, rows, settings }) {
   box.innerHTML = `<svg viewBox="0 0 100 100" role="img" stroke-linecap="round">${marks}
     ${hand("hour", 50, 29, small ? 8 : 5.2, "--ink")}${hand("minute", 50, 17, small ? 6 : 3.6, "--ink")}
     ${small || !settings.seconds ? "" : hand("second", 59, 14, 1.3, "--accent")}<circle cx="50" cy="50" r="${small ? 5.5 : 3.4}" fill="var(--accent)"/></svg>`;
-  put(el, box);
+  const pair = make("div", "pair");
+  const rest = make("div", "box");
+  const inner = make("div", "fit");
+  const when = whenText();
+  put(el, put(pair, box, put(rest, put(inner, when.el))));
   const svg = box.firstElementChild;
   const turn = (name, degrees) => svg.querySelector(`[data-hand=${name}]`)?.setAttribute("transform", `rotate(${degrees} 50 50)`);
+  const fit = onChange(rest, inner, (w, h) => {
+    const { big, size } = arrange(when.forms(), [], w * 0.84, h * 0.8);
+    wear(when.el, big, size);
+  });
   return (now) => {
     const [h, m, s] = [now.getUTCHours(), now.getUTCMinutes(), now.getUTCSeconds()];
     turn("hour", h * 30 + m / 2);
     turn("minute", m * 6 + s / 10);
     turn("second", s * 6);
     svg.setAttribute("aria-label", say(now, { hour: "numeric", minute: "2-digit" }));
+    const side = only ? "" : besideFace(pair.clientWidth, pair.clientHeight, cell);
+    pair.className = `pair ${side}`;
+    when.write(now);
+    if (side) fit();
+    return Boolean(side);
   };
 }
 
@@ -161,57 +283,127 @@ export function inWords(now) {
   return step <= 6 ? [`It's ${PAST[step]} past`, HOURS[hour % 12]] : [`It's ${PAST[12 - step]} to`, HOURS[(hour + 1) % 12]];
 }
 
-function words(el, { cols, rows }) {
+/** The words of a sentence. "twenty-five" is two, because it can go on two lines. */
+export const wordsIn = (text) => text.replaceAll("-", "- ").split(" ");
+
+/**
+ * Which words go on a line together, for the largest letters in a room. `widths` are the words' own, in em. Gives the size
+ * and the number of words on each line. The hour, which starts at word `hour`, has a line of its own unless another way is
+ * clearly larger, and the same goes for keeping "twenty-five" whole.
+ */
+export function inLines(words, widths, hour, w, h) {
+  let best = { score: 0 };
+  for (let breaks = 0; breaks < 2 ** (words.length - 1); breaks++) {
+    const lines = [];
+    let worth = breaks === 1 << (hour - 1) ? 1.15 : 1;
+    words.forEach((_, i) => {
+      const glued = i > 0 && words[i - 1].endsWith("-");
+      if (i > 0 && !(breaks & (1 << (i - 1)))) {
+        lines.at(-1).w += (glued ? 0 : GAP) + widths[i];
+        lines.at(-1).count += 1;
+        return;
+      }
+      if (glued) worth *= 0.8;
+      lines.push({ w: widths[i], count: 1 });
+    });
+    const size = Math.min(w / Math.max(...lines.map((l) => l.w)), h / (lines.length * 1.12));
+    if (size * worth > best.score) best = { score: size * worth, size, lines: lines.map((l) => l.count) };
+  }
+  return best;
+}
+
+function words(el) {
   const box = make("div", "box");
-  const inner = make("div", `fit show words${cols / rows >= 5 ? " line" : ""}`);
-  const lead = make("span");
-  const hour = make("span", "accent");
-  put(el, put(box, put(inner, lead, hour)));
-  const fit = fitter(box, inner);
+  const inner = make("div", "fit show words");
+  put(el, put(box, inner));
+  let text = "";
+  let spans = [];
+  let hour = 1;
+  const fit = onChange(box, inner, (w, h) => {
+    inner.style.fontSize = "100px";
+    const { size, lines } = inLines(spans.map((s) => s.textContent), spans.map((s) => s.offsetWidth / 100), hour, w * 0.88, h * 0.86);
+    const left = [...spans];
+    inner.replaceChildren(...lines.map((n) => put(make("div"), ...left.splice(0, n))));
+    inner.style.fontSize = `${size}px`;
+  });
   return (now) => {
-    [lead.textContent, hour.textContent] = inWords(now);
-    fit();
+    const [lead, last] = inWords(now).map(wordsIn);
+    if (text !== (text = [...lead, ...last].join(" "))) {
+      hour = lead.length;
+      spans = [...lead, ...last].map((t, i) => make("span", `${i < hour ? "" : "accent"}${t.endsWith("-") ? " glued" : ""}`, t));
+      inner.replaceChildren(put(make("div"), ...spans));
+    }
+    fit(text);
   };
 }
 
 function date(el) {
   const leaf = make("div", "leaf");
   const [top, rest] = [make("div", "box top"), make("div", "box")];
-  const weekday = make("div", "fit show");
-  const inner = make("div", "fit show rest");
-  const [number, month] = [make("span"), make("span", "month")];
-  put(el, put(leaf, put(top, weekday), put(rest, put(inner, number, month))));
-  const fits = [fitter(top, weekday, 0.84, 0.6), fitter(rest, inner, 0.84, 0.84)];
+  const weekday = make("div");
+  const inner = make("div", "digital fit");
+  const [number, month] = [make("div"), make("div")];
+  put(el, put(make("div", "sheet"), put(leaf, put(top, weekday), put(rest, put(inner, number, month)))));
+  let time;
+  // Short names, like Wed and Sep, only when they're a lot larger.
+  const fitTop = onChange(top, weekday, (w, h) => {
+    const [long, short] = ["long", "short"].map((weekday) => say(time, { weekday }));
+    const { big, size } = arrange([measure(weekday, "fit show", long), { ...measure(weekday, "fit show", short), worth: 0.45 }], [], w * 0.84, h * 0.6);
+    wear(weekday, big, size);
+  });
+  const fitRest = onChange(rest, inner, (w, h) => {
+    month.hidden = false;
+    const [long, short] = ["long", "short"].map((name) => ({ ...measure(month, "fit show", say(time, { month: name })), right: false }));
+    // Low and wide is one line, like "May 14". Everything else is the number with the month under it.
+    const line = { ...measure(number, "fit show", say(time, { month: "long", day: "numeric" })), joins: false, alone: 0.8 };
+    const day = { ...measure(number, "fit show", time.getUTCDate()), alone: 0 };
+    place(inner, number, month, arrange([day, line], [long, { ...short, worth: 0.85 }], w * 0.84, h * 0.84));
+  });
   return (now) => {
-    weekday.textContent = say(now, { weekday: "long" });
-    number.textContent = now.getUTCDate();
-    month.textContent = say(now, { month: "long" });
-    for (const fit of fits) fit();
+    time = now;
+    const today = now.toISOString().slice(0, 10);
+    fitTop(today);
+    fitRest(today);
+    return true;
   };
 }
 
-function day(el, { cols, rows, cell, settings }) {
-  const box = make("div", "day");
-  const tall = rows >= 2;
-  box.style.fontSize = `${cell * (tall ? 0.34 : 0.3)}px`;
+/** How many hours to leave between labels, so that they don't run into each other. `widths` are of the labels for 3, 6, 9… */
+export function hoursApart(widths, bar) {
+  return [3, 6, 12].find((every) => Math.max(...widths.filter((_, i) => ((i + 1) * 3) % every === 0)) * 1.2 <= (bar * every) / 24) ?? 24;
+}
+
+function day(el, { cols, rows, cell, settings, bar = rows > 1 ? 0.4 : 0.34 }) {
+  const box = make("div", `day${rows > 2 ? " tall" : ""}`);
+  // From three rows there's room for the time above the bar.
+  const above = rows > 2 && make("div", "box");
+  if (above) box.append(above);
+  const time = above && digital(above, { rows, cell, settings: { ...settings, date: true } });
+  const track = make("div", "track");
+  track.style.fontSize = `${cell * bar}px`;
   const [gone, mark] = [make("div", "gone"), make("div", "now")];
-  put(box, put(make("div", "track"), gone, mark));
-  box.setAttribute("role", "img");
-  if (tall) {
-    const hours = make("div", "hours");
-    const every = cols >= 10 ? 3 : 6;
-    for (let h = every; h < 24; h += every) {
-      const label = make("span", "", say(new Date(Date.UTC(2000, 0, 1, h)), { hour: "numeric", ...cycle(settings.hours) }));
-      label.style.left = `${(h / 24) * 100}%`;
-      hours.append(label);
-    }
-    box.append(hours);
-  }
+  put(box, put(track, gone, mark));
+  track.setAttribute("role", "img");
+  const hours = make("div", "hours");
+  hours.style.fontSize = `${cell * Math.min(0.38, cols * 0.065)}px`;
+  const labels = [3, 6, 9, 12, 15, 18, 21].map((h) => {
+    const label = make("span", "", say(new Date(Date.UTC(2000, 0, 1, h)), { hour: "numeric", ...cycle(settings.hours) }));
+    label.style.left = `${(h / 24) * 100}%`;
+    return label;
+  });
+  if (rows > 1) box.append(put(hours, ...labels));
   put(el, box);
+  const fit = onChange(hours, hours, (w) => {
+    for (const label of labels) label.hidden = false;
+    const every = hoursApart(labels.map((l) => l.offsetWidth), w);
+    labels.forEach((label, i) => (label.hidden = ((i + 1) * 3) % every !== 0));
+  });
   return (now) => {
     const part = ((now.getUTCHours() * 60 + now.getUTCMinutes()) / 1440) * 100;
     gone.style.width = mark.style.left = `${part}%`;
-    box.setAttribute("aria-label", `${Math.round(part)}% of today has gone`);
+    track.setAttribute("aria-label", `${Math.round(part)}% of today has gone`);
+    fit();
+    return time ? time(now) : false;
   };
 }
 
@@ -222,18 +414,20 @@ function page(el, { cols, rows, cell }) {
   const [a, b, c] = [make("div"), make("div"), make("div")];
   put(el, put(box, a, b, c));
   const settings = { hours: "auto", date: true, seconds: true };
-  const draws = [face(a, { cols: 8, rows: 8, settings }), digital(b, { cols: 6, rows: 4, settings }), day(c, { cols, rows: 2, cell, settings })];
+  const draws = [face(a, { cols: 8, rows: 8, settings, only: true }), digital(b, { rows, cell, settings, dateParts: [0.23] }), day(c, { cols, rows: 2, cell, settings, bar: 0.34 })];
   return (now) => draws.forEach((draw) => draw(now));
 }
 
 const VIEWS = { digital, face, words, date, day, page };
 
 export function mount(el, frame) {
-  const { view, rows, cell, settings } = frame;
+  const { view, cols, rows, cell, settings } = frame;
   const zone = settings.timezone;
   const title = settings.name.trim() || (zone && cityOf(zone));
 
-  const box = make("div", `clock${title ? " named" : ""}${rows === 1 ? " low" : ""}`);
+  // In a low tile the name goes on the left. Not next to a bar or a sentence, which need the width more.
+  const low = rows === 1 || (cols / rows >= 4 && !["day", "words"].includes(view));
+  const box = make("div", `clock${title ? " named" : ""}${low ? " low" : ""}`);
   const name = make("div", "name");
   const [who, when] = [make("span"), make("span")];
   put(name, who, when);
@@ -248,21 +442,22 @@ export function mount(el, frame) {
     who.textContent = title;
     when.textContent = day && `, ${day}`;
     // A long name gets smaller, down to a point, and only then is cut short. The day never is.
-    const size = Math.min(0.24 + rows * 0.06, 0.6) * cell;
+    const size = Math.min(0.24 + Math.min(rows, cols) * 0.06, 0.6) * cell;
     name.style.fontSize = `${size}px`;
     const over = who.scrollWidth - who.clientWidth;
     if (over > 0) name.style.fontSize = `${size * Math.max(0.6, 0.97 * (name.clientWidth - size) / (name.clientWidth - size + over))}px`;
   };
 
-  const showsDate = view === "date" || (view === "digital" && rows > 2 && settings.date);
   const draw = VIEWS[view](area, frame);
+  let dated = true;
   const tick = () => {
     const now = new Date();
     const time = timeIn(zone, now);
     // Say so when it's already tomorrow there, or still yesterday, and nothing else on the tile does.
-    const elsewhen = !showsDate && time.getUTCDate() !== now.getDate();
-    if (title) label(elsewhen ? say(time, { weekday: "short" }) : "");
-    draw(time);
+    const name = () => title && label(!dated && time.getUTCDate() !== now.getDate() ? say(time, { weekday: "short" }) : "");
+    name();
+    dated = Boolean(draw(time));
+    name();
   };
   tick();
   const timer = setInterval(tick, 1000);
